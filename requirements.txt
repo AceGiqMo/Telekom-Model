@@ -10,3 +10,5 @@ dvc[gdrive]>=3.50
 pyspark>=3.5
 pytest>=8
 tabulate>=0.9
+pyOpenSSL>=24.0.0
+cryptography>=42.0.0

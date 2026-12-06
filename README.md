@@ -41,7 +41,7 @@ For an already extracted directory:
 python -m src.telekom_churn.run --data-dir data/raw --output-dir artifacts --seeds 17 42 73
 ```
 
-The entry point supports `--engine pandas|spark`; Spark mode aggregates the raw partitions in distributed DataFrames and collects the compact subscriber feature table for local model training. Spark mode requires a working Java runtime and PySpark. CatBoost and LightGBM are both included in the environment specification.
+The entry point supports `--engine pandas|spark`; Spark mode aggregates the raw partitions in distributed DataFrames and collects the compact subscriber feature table for local model training. Local runs default to Pandas; the Docker image defaults to Spark to stay within container memory limits. Spark mode requires a working Java runtime and PySpark. CatBoost and LightGBM are both included in the environment specification.
 
 ## Outputs
 

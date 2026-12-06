@@ -17,3 +17,5 @@ raw.zip
 raw.zip.dvc
 .DS_Store
 client_secret_oauth.json
+mlartifacts/
+mlflow.db

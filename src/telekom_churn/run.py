@@ -8,6 +8,11 @@ from pathlib import Path
 
 import pandas as pd
 
+import os
+
+os.environ["OMP_NUM_THREADS"] = "1"
+os.environ["MKL_NUM_THREADS"] = "1"
+
 from .data import (attach_target, build_features, build_features_spark,
                    extract_archive, validate_feature_table)
 
@@ -20,7 +25,7 @@ def _arguments() -> argparse.Namespace:
     parser.add_argument("--output-dir", type=Path, default=Path("artifacts"))
     parser.add_argument("--seeds", type=int, nargs="+", default=[17, 42, 73])
     parser.add_argument("--mlflow-uri", default=None, help="Defaults to MLflow's local ./mlruns store")
-    parser.add_argument("--engine", choices=["pandas", "spark"], default="pandas", help="Feature build engine")
+    parser.add_argument("--engine", choices=["pandas", "spark"], default=os.getenv("FEATURE_ENGINE", "pandas"), help="Feature build engine")
     return parser.parse_args()
 
 

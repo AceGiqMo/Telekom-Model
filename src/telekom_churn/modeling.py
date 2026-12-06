@@ -107,12 +107,11 @@ def _write_importance(models: dict, numeric: list[str], categorical: list[str], 
 def _plot_curves(curves: dict, path: Path) -> None:
     fig, axes = plt.subplots(1, 2, figsize=(12, 5))
     for name, runs in curves.items():
-        fprs, tprs, precisions, recalls = [], [], [], []
+        tprs, precisions = [], []
         for truth, probability in runs:
             fpr, tpr, _ = roc_curve(truth, probability)
             precision, recall, _ = precision_recall_curve(truth, probability)
-            fprs.append(np.interp(np.linspace(0, 1, 101), fpr, tpr))
-            recalls.append(np.linspace(0, 1, 101))
+            tprs.append(np.interp(np.linspace(0, 1, 101), fpr, tpr))
             precisions.append(np.interp(np.linspace(0, 1, 101), recall[::-1], precision[::-1]))
         axes[0].plot(np.linspace(0, 1, 101), np.mean(tprs, axis=0), label=name)
         axes[1].plot(np.linspace(0, 1, 101), np.mean(precisions, axis=0), label=name)
