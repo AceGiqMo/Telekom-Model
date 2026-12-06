@@ -1,0 +1,12 @@
+pandas>=2.2,<3
+pyarrow>=17
+numpy>=1.26
+scikit-learn>=1.5
+lightgbm>=4.5
+catboost>=1.2
+matplotlib>=3.9
+mlflow>=2.18
+dvc[gdrive]>=3.50
+pyspark>=3.5
+pytest>=8
+tabulate>=0.9
