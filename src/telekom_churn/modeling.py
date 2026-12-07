@@ -82,7 +82,9 @@ def train_compare(frame: pd.DataFrame, output_dir: Path, seeds: list[int]) -> di
         comparison[f"{metric}_ci95_low"] = comparison[f"{metric}_mean"] - 1.96 * standard_error
         comparison[f"{metric}_ci95_high"] = comparison[f"{metric}_mean"] + 1.96 * standard_error
     comparison.to_csv(output_dir / "model_comparison.csv", index=False)
-    _plot_curves(curve_store, output_dir / "roc_pr_curves.png")
+    figures_dir = output_dir / "figures"
+    figures_dir.mkdir(parents=True, exist_ok=True)
+    _plot_curves(curve_store, figures_dir / "roc_pr_curves.png")
     for name, pipe in final_models.items():
         joblib.dump(pipe, output_dir / f"{name.lower()}_pipeline.joblib")
     _write_importance(final_models, numeric, categorical, output_dir / "feature_importance.csv")

@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import json
 import logging
-import os
 import zipfile
 from pathlib import Path
 from typing import Iterable
@@ -184,13 +183,7 @@ def build_features_spark(data_root: Path) -> tuple[pd.DataFrame, dict]:
     telemetry_paths = [str(p) for p in _files(root, "telemetry/dt=*/telemetry.jsonl", "telemetry/*.jsonl")]
     if not cdr_paths:
         raise DataValidationError("No CDR files found under raw/cdr")
-    spark = (SparkSession.builder
-             .appName("rostelecom-churn-feature-builder")
-             .master(os.getenv("SPARK_MASTER", "local[2]"))
-             .config("spark.driver.memory", os.getenv("SPARK_DRIVER_MEMORY", "1g"))
-             .config("spark.sql.ansi.enabled", "false")
-             .config("spark.sql.shuffle.partitions", os.getenv("SPARK_SHUFFLE_PARTITIONS", "32"))
-             .getOrCreate())
+    spark = SparkSession.builder.appName("rostelecom-churn-feature-builder").getOrCreate()
     spark.sparkContext.setLogLevel("WARN")
 
     def mode_table(frame, key, column, output, fallback="unknown"):
@@ -215,17 +208,7 @@ def build_features_spark(data_root: Path) -> tuple[pd.DataFrame, dict]:
         if "event_ts" not in cdr.columns:
             cdr = cdr.withColumn("event_ts", F.lit(None).cast("timestamp"))
         else:
-            raw_event_ts = F.col("event_ts").cast("string")
-            parsed_timestamps = [
-                F.to_timestamp(raw_event_ts),
-                F.to_timestamp(raw_event_ts, "dd.MM.yyyy HH:mm:ss"),
-                F.to_timestamp(raw_event_ts, "dd.MM.yyyy HH:mm"),
-                F.to_timestamp(raw_event_ts, "yyyy-MM-dd HH:mm:ss"),
-                F.to_timestamp(raw_event_ts, "yyyy-MM-dd'T'HH:mm:ss.SSSXXX"),
-                F.to_timestamp(raw_event_ts, "yyyy-MM-dd'T'HH:mm:ssXXX"),
-                F.to_timestamp(raw_event_ts, "yyyy-MM-dd'T'HH:mm:ss"),
-            ]
-            cdr = cdr.withColumn("event_ts", F.coalesce(*parsed_timestamps))
+            cdr = cdr.withColumn("event_ts", F.to_timestamp("event_ts"))
         agg = cdr.groupBy("subscriber_key").agg(
             F.sum("duration_sec").alias("total_duration"), F.avg("duration_sec").alias("avg_duration"),
             F.sum("bytes_down").alias("total_bytes"), F.avg("bytes_down").alias("avg_bytes"),

@@ -45,7 +45,7 @@ The entry point supports `--engine pandas|spark`; Spark mode aggregates the raw 
 
 ## Outputs
 
-`artifacts/` contains `features.parquet`, `model_data.parquet`, `model_comparison.csv` (mean and standard deviation across seeds), per-seed metrics, out-of-fold-style holdout predictions, feature importance, `roc_pr_curves.png`, `eda_summary.json`, and `run_report.md`. MLflow records parameters, metrics, and model artifacts in the local `mlruns/` store by default (`MLFLOW_TRACKING_URI` can point to a managed server).
+`artifacts/` contains `features.parquet`, `model_data.parquet`, `model_comparison.csv` (mean and standard deviation across seeds), per-seed metrics, holdout predictions, feature importance, `eda_summary.json`, and `run_report.md`. EDA plots and `roc_pr_curves.png` are saved together under `artifacts/figures/`: class balance, feature missingness, numeric distributions by label, numeric correlations, churn rate by tariff/service/ticket category/channel, and ROC/precision-recall curves. MLflow records parameters, metrics, and model artifacts in the local `mlruns/` store by default (`MLFLOW_TRACKING_URI` can point to a managed server).
 
 Features are built using all available historical source rows as in the supplied template. If this archive contains activity after the intended scoring date, the result has temporal leakage and must not be used for deployment. Supply a scoring cutoff and dated target before claiming forward-looking performance.
 

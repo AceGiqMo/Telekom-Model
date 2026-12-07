@@ -15,6 +15,7 @@ os.environ["MKL_NUM_THREADS"] = "1"
 
 from .data import (attach_target, build_features, build_features_spark,
                    extract_archive, validate_feature_table)
+from .eda import make_eda_plots
 
 
 def _arguments() -> argparse.Namespace:
@@ -49,6 +50,8 @@ def main() -> None:
     stats.update({"labeled_subscribers": int(len(model_data)), "churn_rate": float(model_data.churned.mean()), "target_name": "churned", "target_horizon_days": None, "target_horizon_status": "unknown: source label has no churn/event date"})
     stats["feature_missing_rate"] = features.drop(columns=["subscriber_key"]).isna().mean().round(6).to_dict()
     stats["label_counts"] = {str(k): int(v) for k, v in model_data.churned.value_counts().sort_index().items()}
+    eda_figures = make_eda_plots(model_data, args.output_dir / "figures")
+    stats["eda_figures"] = [str(path.relative_to(args.output_dir)) for path in eda_figures]
     (args.output_dir / "eda_summary.json").write_text(json.dumps(stats, indent=2), encoding="utf-8")
     log.info("Prepared %s labeled subscribers; churn rate %.3f", len(model_data), stats["churn_rate"])
     result = train_compare(model_data, args.output_dir, args.seeds)
@@ -57,7 +60,8 @@ def main() -> None:
 
 
 def _write_report(output_dir: Path, stats: dict, comparison: pd.DataFrame, seeds: list[int]) -> None:
-    lines = ["# Rostelecom churn baseline report", "", "## Data summary", "", f"- CDR records: {stats['cdr_rows']:,}", f"- Support tickets: {stats['ticket_rows']:,}", f"- Telemetry records: {stats['telemetry_rows']:,}", f"- Labeled subscribers: {stats['labeled_subscribers']:,}", f"- Positive label rate: {stats['churn_rate']:.2%}", f"- Feature count (including subscriber key): {stats['feature_count']}", "", "## Model comparison", "", comparison.to_markdown(index=False, floatfmt=".4f"), "", f"Repeated stratified holdout seeds: {', '.join(map(str, seeds))}.", "", "## Target and validation caveat", "", "The source provides only a binary churn truth label without event dates or a defined observation cutoff. Scores here are for that proxy label and do not establish next-30-day performance. The source template also aggregates all available history, so a temporal holdout and leakage review are required before production scoring.", ""]
+    figure_list = "\n".join(f"- `figures/{name}`" for name in stats.get("eda_figures", []))
+    lines = ["# Rostelecom churn baseline report", "", "## Data summary", "", f"- CDR records: {stats['cdr_rows']:,}", f"- Support tickets: {stats['ticket_rows']:,}", f"- Telemetry records: {stats['telemetry_rows']:,}", f"- Labeled subscribers: {stats['labeled_subscribers']:,}", f"- Positive label rate: {stats['churn_rate']:.2%}", f"- Feature count (including subscriber key): {stats['feature_count']}", "", "## Model comparison", "", comparison.to_markdown(index=False, floatfmt=".4f"), "", f"Repeated stratified holdout seeds: {', '.join(map(str, seeds))}.", "", "## EDA figures", "", figure_list, "- `figures/roc_pr_curves.png`", "", "## Target and validation caveat", "", "The source provides only a binary churn truth label without event dates or a defined observation cutoff. Scores here are for that proxy label and do not establish next-30-day performance. The source template also aggregates all available history, so a temporal holdout and leakage review are required before production scoring.", ""]
     (output_dir / "run_report.md").write_text("\n".join(lines), encoding="utf-8")
 
 
