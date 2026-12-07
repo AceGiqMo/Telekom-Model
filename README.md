@@ -1,14 +1,14 @@
-# Rostelecom churn prediction
+# Прогнозирование оттока абонентов Ростелекома
 
-Batch baseline for ranking subscribers by churn risk from CDR, support tickets and network telemetry. The workflow creates a subscriber-level Parquet feature table, compares LightGBM and CatBoost, saves evaluation artifacts, and logs model runs to MLflow.
+Пакетный аналитический конвейер для оценки риска оттока по истории использования услуг, обращениям в поддержку и телеметрии сети. Конвейер формирует витрину признаков в Parquet, сравнивает LightGBM и CatBoost, сохраняет метрики и графики, а также регистрирует запуск в MLflow.
 
-## Important target definition
+## Цель и границы текущей версии
 
-The supplied feature builder template joins `reference/churn_truth.csv` on `subscriber_key` and provides only a binary `churned` label. It has no churn event date or observation cutoff. This project therefore evaluates the available binary label as a proxy; it **cannot claim a calibrated probability of churn specifically in the next 30 days**. Before operational deployment, provide dated churn outcomes and an as-of date, then build point-in-time snapshots with a 30-day label window and a forward-in-time holdout. The report includes this limitation so the output is not mistaken for a validated 30-day forecast.
+Бизнес-цель — раньше выявлять абонентов с высоким риском ухода и передавать их в процессы удержания. В исходном `reference/churn_truth.csv` есть только бинарная метка `churned`: даты ухода и даты среза наблюдений нет. Поэтому текущая модель оценивает эту метку, но **не подтверждает вероятность ухода именно в следующие 30 дней**. Для такого прогноза нужны датированные срезы признаков, целевая метка «уход в течение следующих 30 дней» и проверка на отложенном будущем периоде. В отчёте это ограничение явно указано.
 
-## Data
+## Данные
 
-Expected extracted layout (partition folders are discovered recursively):
+Ожидаемая структура после извлечения архива:
 
 ```text
 raw/
@@ -18,9 +18,9 @@ raw/
   reference/churn_truth.csv
 ```
 
-Use the configured DVC Google Drive remote to obtain the source data (`dvc pull raw.zip.dvc` when that pointer is available). Otherwise put the archive at `data/raw.zip` or pass its path to the command. Do not commit OAuth client credentials. Extracted data, model outputs, and MLflow runs are ignored by Git.
+Источник подключается через настроенный DVC remote на Google Drive. Если в репозитории есть указатель `raw.zip.dvc`, данные можно получить командой `dvc pull raw.zip.dvc`. Иначе положите архив в `data/raw.zip`. OAuth-файлы и секреты нельзя добавлять в Git.
 
-When a run creates a feature table that should be versioned in the configured Drive remote, track and upload it explicitly:
+Для загрузки сформированной витрины в настроенное DVC-хранилище:
 
 ```bash
 dvc add artifacts/features.parquet
@@ -28,58 +28,88 @@ git add artifacts/features.parquet.dvc artifacts/.gitignore
 dvc push artifacts/features.parquet.dvc
 ```
 
+## Запуск
+
+Локальная установка и запуск на уже извлечённых данных:
+
 ```bash
-python -m venv .venv && source .venv/bin/activate
+python -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-dvc pull                         # if the project has DVC-tracked data
-python -m src.telekom_churn.run --archive data/raw.zip --output-dir artifacts
-```
-
-For an already extracted directory:
-
-```bash
 python -m src.telekom_churn.run --data-dir data/raw --output-dir artifacts --seeds 17 42 73
 ```
 
-The entry point supports `--engine pandas|spark`; Spark mode aggregates the raw partitions in distributed DataFrames and collects the compact subscriber feature table for local model training. Local runs default to Pandas; the Docker image defaults to Spark to stay within container memory limits. Spark mode requires a working Java runtime and PySpark. CatBoost and LightGBM are both included in the environment specification.
-
-## Outputs
-
-`artifacts/` contains `features.parquet`, `model_data.parquet`, `model_comparison.csv` (mean and standard deviation across seeds), per-seed metrics, holdout predictions, feature importance, `eda_summary.json`, and `run_report.md`. EDA plots and `roc_pr_curves.png` are saved together under `artifacts/figures/`: class balance, feature missingness, numeric distributions by label, numeric correlations, churn rate by tariff/service/ticket category/channel, and ROC/precision-recall curves. MLflow records parameters, metrics, and model artifacts in the local `mlruns/` store by default (`MLFLOW_TRACKING_URI` can point to a managed server).
-
-Features are built using all available historical source rows as in the supplied template. If this archive contains activity after the intended scoring date, the result has temporal leakage and must not be used for deployment. Supply a scoring cutoff and dated target before claiming forward-looking performance.
-
-## Local quality checks
+Запуск с ZIP-архивом:
 
 ```bash
-python -m unittest discover -s tests -v
+python -m src.telekom_churn.run --archive data/raw.zip --output-dir artifacts
 ```
 
-## Operations
+Движок обработки выбирается параметром `--engine pandas|spark`. Для локального запуска по умолчанию используется Pandas; Spark распределённо агрегирует исходные партиции и подходит для более крупных пакетов. Для Spark нужны Java и PySpark. Модели обучаются на компактной витрине признаков.
+
+### Docker
 
 ```bash
 docker build -t rostelecom-churn .
-docker run --rm -v "$PWD/data:/app/data" -v "$PWD/artifacts:/app/artifacts" rostelecom-churn \
-  --archive data/raw.zip --output-dir artifacts
+docker run --rm \
+  -v "$PWD/data:/app/data" \
+  -v "$PWD/artifacts:/app/artifacts" \
+  rostelecom-churn --archive data/raw.zip --output-dir artifacts --engine spark
 ```
 
-An Airflow DAG is provided at `dags/churn_batch.py`. It invokes the same tested entry point and can be deployed in an Airflow image with the requirements installed. CI runs unit tests and import/compile checks. Production rollout still needs a point-in-time label, drift and calibration monitoring, access controls for subscriber identifiers, and a retention-offer experiment.
+Проверьте свободное место перед запуском: архив извлекается в `artifacts/extracted`, а результаты записываются в примонтированную папку `artifacts`.
 
-## Architecture
+## Архитектура
 
 ```mermaid
 flowchart LR
-  A[Google Drive via DVC] --> B[raw.zip / raw partitions]
-  B --> C[Batch ingestion and schema validation]
-  C --> D[CDR + ticket + telemetry features]
+  A[CDR, обращения, телеметрия] --> B[Архив raw.zip через DVC]
+  B --> C[Пакетное чтение и проверки схемы]
+  C --> D[Spark или Pandas: очистка и агрегации]
   D --> E[features.parquet]
-  E --> F[Label join and input validation]
-  F --> G[LightGBM and CatBoost, repeated seeds]
-  G --> H[Metrics, predictions, report, plots]
-  G --> I[MLflow tracking and model artifacts]
-  H --> J[Retention team batch scoring]
+  E --> F[Присоединение churn_truth и проверка метки]
+  F --> G[LightGBM и CatBoost]
+  G --> H[Метрики, holdout-прогнозы и графики]
+  G --> I[MLflow: параметры, метрики, артефакты]
+  H --> J[Выгрузка для процесса удержания / BI или API]
 ```
 
-## Feature notes
+### Выбор стека и варианты размещения
 
-The feature builder cleans duplicate/malformed records, aggregates usage and support contacts, links the subscriber's most-used network node to telemetry, and adds activity recency, usage rates, categorical modes, and recent-versus-prior usage deltas when timestamps are present. Subscriber identifiers and direct label fields are excluded from model inputs. Missing telemetry and absent ticket history are represented explicitly.
+- **Spark** подходит для пакетных агрегаций по многомиллионным CDR-записям; Pandas оставлен для локальной работы и небольших выборок.
+- **Parquet** хранит типизированные колоночные витрины и сокращает повторное чтение CSV/JSONL.
+- **Scikit-learn** задаёт единый препроцессинг и протокол сравнения; **LightGBM и CatBoost** проверяются на одних и тех же стратифицированных разбиениях.
+- **MLflow** сохраняет параметры, метрики и артефакты запусков; **Airflow** планирует пакетный конвейер; **Docker и CI** обеспечивают воспроизводимое окружение и автоматические проверки.
+- **DVC** хранит связь между версиями данных и результатами и использует настроенный Google Drive remote.
+
+Для российского контура можно оценить размещение Spark-задач в инфраструктуре с отечественной поддержкой, например на платформе Arenadata с компонентом Spark, либо в Yandex Data Processing. В таком варианте объектное хранилище, DVC remote, Airflow, MLflow и слой BI/API размещаются в согласованном с оператором контуре. Это варианты для архитектурной оценки, а не утверждение о сертификации: совместимость, локализацию и соответствие реестрам следует проверять под требования заказчика. См. [Arenadata Hadoop](https://arenadata.tech/wp-content/uploads/2024/06/arenadata-hadoop.pdf) и [документацию Yandex Data Processing](https://yandex.cloud/ru/docs/data-proc/concepts/environment).
+
+## Результаты и артефакты
+
+Текущий сохранённый прогон содержит 198 533 размеченных абонента; доля положительного класса — около 10,6%. На трёх стратифицированных случайных разбиениях получены следующие средние метрики:
+
+| Модель | ROC-AUC | F1 при пороге 0,5 | Recall при пороге 0,5 |
+|---|---:|---:|---:|
+| LightGBM | 0,9807 | 0,7409 | 0,9225 |
+| CatBoost | 0,9805 | 0,7264 | 0,9304 |
+
+LightGBM показал чуть более высокий ROC-AUC и F1; CatBoost — чуть более высокий recall. Выбор рабочей модели и порога зависит от стоимости пропущенного оттока, бюджета кампании и конверсии предложений. Эти оценки относятся к имеющейся бинарной метке, а не к подтверждённому горизонту 30 дней.
+
+`artifacts/` содержит `features.parquet`, `model_data.parquet`, CSV с метриками и прогнозами, `eda_summary.json`, модели и `run_report.md`. Все изображения лежат в `artifacts/figures/`:
+
+- `churn_class_balance.png` — баланс целевой метки;
+- `feature_missingness.png` — пропуски в признаках;
+- `numeric_distributions_by_churn.png` — распределения числовых признаков по метке;
+- `numeric_feature_correlation.png` — корреляции числовых признаков;
+- `churn_rate_by_category.png` — доля оттока по тарифу, услуге и обращениям;
+- `roc_pr_curves.png` — ROC- и precision-recall-кривые моделей.
+
+## Надёжность и эксплуатация
+
+- Валидация проверяет обязательные поля, уникальность абонента в витрине и бинарность целевой метки.
+- Ключевые этапы и метрики пишутся в лог; сводки и прогнозы сохраняются в CSV/JSON/Parquet.
+- Unit-тесты запускаются командой `python -m unittest discover -s tests -v`.
+- GitHub Actions выполняет проверки CI; Airflow DAG находится в `dags/churn_batch.py`.
+- MLflow по умолчанию использует локальное хранилище. Для командной эксплуатации задайте `MLFLOW_TRACKING_URI` на сервер MLflow.
+
+До промышленного включения необходимы датированные целевые метки, point-in-time признаки и временной holdout, проверка утечки, калибровка вероятностей, мониторинг качества и дрейфа, а также экспериментальная оценка эффекта удерживающих предложений.
